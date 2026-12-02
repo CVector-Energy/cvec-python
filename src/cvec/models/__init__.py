@@ -1,8 +1,5 @@
-from .metric import Metric, MetricDataPoint
-from .span import Span
+from .metric import MetricDataPoint
 
 __all__ = [
-    "Metric",
     "MetricDataPoint",
-    "Span",
 ]

@@ -15,16 +15,3 @@ class MetricDataPoint(BaseModel):
     value_string: Optional[str] = None
 
     model_config = ConfigDict(json_encoders={datetime: lambda dt: dt.isoformat()})
-
-
-class Metric(BaseModel):
-    """
-    Represents metadata for a metric.
-    """
-
-    id: int
-    name: str
-    birth_at: Optional[datetime] = None
-    death_at: Optional[datetime] = None
-
-    model_config = ConfigDict(json_encoders={datetime: lambda dt: dt.isoformat()})
