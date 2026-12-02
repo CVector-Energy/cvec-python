@@ -1,18 +1,13 @@
-import io
 import os
 import socket
 import threading
 import time
-from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 
-import pyarrow as pa  # type: ignore[import-untyped]
-import pyarrow.ipc as ipc  # type: ignore[import-untyped]
 import pytest
 
 from cvec import CVec
-from cvec.models.metric import Metric
 
 
 def mock_fetch_config_side_effect(instance: CVec) -> str:
@@ -32,13 +27,9 @@ class TestCVecConstructor:
         """Test CVec constructor with all arguments provided."""
         client = CVec(
             host="https://test_host",
-            default_start_at=datetime(2023, 1, 1, 0, 0, 0),
-            default_end_at=datetime(2023, 1, 2, 0, 0, 0),
             api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
         )
         assert client.host == "https://test_host"
-        assert client.default_start_at == datetime(2023, 1, 1, 0, 0, 0)
-        assert client.default_end_at == datetime(2023, 1, 2, 0, 0, 0)
         assert client._publishable_key == "test_publishable_key"
         assert client._api_key == "cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O"
 
@@ -100,15 +91,10 @@ class TestCVecConstructor:
         self, mock_fetch_key: Any, mock_login: Any
     ) -> None:
         """Test CVec constructor with environment variables."""
-        client = CVec(
-            default_start_at=datetime(2023, 2, 1, 0, 0, 0),
-            default_end_at=datetime(2023, 2, 2, 0, 0, 0),
-        )
+        client = CVec()
         assert client.host == "https://env_host"
         assert client._publishable_key == "test_publishable_key"
         assert client._api_key == "cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O"
-        assert client.default_start_at == datetime(2023, 2, 1, 0, 0, 0)
-        assert client.default_end_at == datetime(2023, 2, 2, 0, 0, 0)
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
     @patch.object(
@@ -158,14 +144,10 @@ class TestCVecConstructor:
         ):
             client = CVec(
                 host="arg_host",
-                default_start_at=datetime(2023, 3, 1, 0, 0, 0),
-                default_end_at=datetime(2023, 3, 2, 0, 0, 0),
                 api_key="cva_differentKeyKALxMnxUdI9hanF0TBPvvvr1",
             )
             assert client.host == "https://arg_host"
             assert client._api_key == "cva_differentKeyKALxMnxUdI9hanF0TBPvvvr1"
-            assert client.default_start_at == datetime(2023, 3, 1, 0, 0, 0)
-            assert client.default_end_at == datetime(2023, 3, 2, 0, 0, 0)
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
     @patch.object(
@@ -215,257 +197,6 @@ class TestCVecConstructor:
             ValueError, match="API key invalid length. Expected cva_ \\+ 36 symbols."
         ):
             client._construct_email_from_api_key()
-
-
-class TestCVecGetSpans:
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_spans_basic_case(self, mock_fetch_key: Any, mock_login: Any) -> None:
-        # Simulate backend response
-        response_data = [
-            {
-                "name": "test_tag",
-                "value": 30.0,
-                "raw_start_at": datetime(2023, 1, 1, 12, 0, 0),
-                "raw_end_at": None,
-            },
-            {
-                "name": "test_tag",
-                "value": "val2",
-                "raw_start_at": datetime(2023, 1, 1, 11, 0, 0),
-                "raw_end_at": datetime(2023, 1, 1, 12, 0, 0),
-            },
-            {
-                "name": "test_tag",
-                "value": 10.0,
-                "raw_start_at": datetime(2023, 1, 1, 10, 0, 0),
-                "raw_end_at": datetime(2023, 1, 1, 11, 0, 0),
-            },
-        ]
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: response_data  # type: ignore[method-assign]
-        spans = client.get_spans(name="test_tag")
-        assert len(spans) == 3
-        assert spans[0].name == "test_tag"
-        assert spans[0].value == 30.0
-        assert spans[0].raw_start_at == datetime(2023, 1, 1, 12, 0, 0)
-        assert spans[0].raw_end_at is None
-        assert spans[1].value == "val2"
-        assert spans[2].value == 10.0
-
-
-class TestCVecGetMetrics:
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metrics_no_interval(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        response_data = [
-            {
-                "id": 1,
-                "name": "metric1",
-                "birth_at": datetime(2023, 1, 1, 0, 0, 0),
-                "death_at": datetime(2023, 1, 10, 0, 0, 0),
-            },
-            {
-                "id": 2,
-                "name": "metric2",
-                "birth_at": datetime(2023, 2, 1, 0, 0, 0),
-                "death_at": None,
-            },
-        ]
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: response_data  # type: ignore[method-assign]
-        metrics = client.get_metrics()
-        assert len(metrics) == 2
-        assert isinstance(metrics[0], Metric)
-        assert metrics[0].id == 1
-        assert metrics[0].name == "metric1"
-        assert metrics[1].id == 2
-        assert metrics[1].name == "metric2"
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metrics_with_interval(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        response_data = [
-            {
-                "id": 1,
-                "name": "metric_in_interval",
-                "birth_at": datetime(2023, 1, 1, 0, 0, 0),
-                "death_at": None,
-            },
-        ]
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: response_data  # type: ignore[method-assign]
-        metrics = client.get_metrics(
-            start_at=datetime(2023, 1, 5, 0, 0, 0),
-            end_at=datetime(2023, 1, 15, 0, 0, 0),
-        )
-        assert len(metrics) == 1
-        assert metrics[0].name == "metric_in_interval"
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metrics_no_data_found(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: []  # type: ignore[method-assign]
-        metrics = client.get_metrics(
-            start_at=datetime(2024, 1, 1), end_at=datetime(2024, 1, 2)
-        )
-        assert len(metrics) == 0
-
-
-class TestCVecGetMetricData:
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metric_data_basic_case(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        # Simulate backend response
-        time1 = datetime(2023, 1, 1, 10, 0, 0)
-        time2 = datetime(2023, 1, 1, 11, 0, 0)
-        time3 = datetime(2023, 1, 1, 12, 0, 0)
-        response_data = [
-            {"name": "tag1", "time": time1, "value_double": 10.0, "value_string": None},
-            {"name": "tag1", "time": time2, "value_double": 20.0, "value_string": None},
-            {
-                "name": "tag2",
-                "time": time3,
-                "value_double": None,
-                "value_string": "val_str",
-            },
-        ]
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: response_data  # type: ignore[method-assign]
-        data_points = client.get_metric_data(names=["tag1", "tag2"])
-        assert len(data_points) == 3
-        assert data_points[0].name == "tag1"
-        assert data_points[0].time == time1
-        assert data_points[0].value_double == 10.0
-        assert data_points[0].value_string is None
-        assert data_points[2].name == "tag2"
-        assert data_points[2].time == time3
-        assert data_points[2].value_double is None
-        assert data_points[2].value_string == "val_str"
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metric_data_no_data_points(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: []  # type: ignore[method-assign]
-        data_points = client.get_metric_data(names=["non_existent_tag"])
-        assert data_points == []
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metric_arrow_basic_case(
-        self, mock_fetch_key: Any, mock_login: Any
-    ) -> None:
-        # Prepare Arrow table
-        names = ["tag1", "tag1", "tag2"]
-        times = [
-            datetime(2023, 1, 1, 10, 0, 0),
-            datetime(2023, 1, 1, 11, 0, 0),
-            datetime(2023, 1, 1, 12, 0, 0),
-        ]
-        value_doubles = [10.0, 20.0, None]
-        value_strings = [None, None, "val_str"]
-        table = pa.table(
-            {
-                "name": pa.array(names),
-                "time": pa.array(times, type=pa.timestamp("us", tz=None)),
-                "value_double": pa.array(value_doubles, type=pa.float64()),
-                "value_string": pa.array(value_strings, type=pa.string()),
-            }
-        )
-        sink = pa.BufferOutputStream()
-        with ipc.new_file(sink, table.schema) as writer:
-            writer.write_table(table)
-        arrow_bytes = sink.getvalue().to_pybytes()
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: arrow_bytes  # type: ignore[method-assign]
-        result = client.get_metric_arrow(names=["tag1", "tag2"])
-        reader = ipc.open_file(io.BytesIO(result))
-        result_table = reader.read_all()
-        assert result_table.num_rows == 3
-        assert result_table.column("name").to_pylist() == names
-        assert result_table.column("value_double").to_pylist() == [10.0, 20.0, None]
-        assert result_table.column("value_string").to_pylist() == [
-            None,
-            None,
-            "val_str",
-        ]
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
-    )
-    def test_get_metric_arrow_empty(self, mock_fetch_key: Any, mock_login: Any) -> None:
-        table = pa.table(
-            {
-                "name": pa.array([], type=pa.string()),
-                "time": pa.array([], type=pa.timestamp("us", tz=None)),
-                "value_double": pa.array([], type=pa.float64()),
-                "value_string": pa.array([], type=pa.string()),
-            }
-        )
-        sink = pa.BufferOutputStream()
-        with ipc.new_file(sink, table.schema) as writer:
-            writer.write_table(table)
-        arrow_bytes = sink.getvalue().to_pybytes()
-        client = CVec(
-            host="test_host",
-            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
-        )
-        client._make_request = lambda *args, **kwargs: arrow_bytes  # type: ignore[method-assign]
-        result = client.get_metric_arrow(names=["non_existent_tag"])
-        reader = ipc.open_file(io.BytesIO(result))
-        result_table = reader.read_all()
-        assert result_table.num_rows == 0
-        assert result_table.column("name").to_pylist() == []
-        assert result_table.column("value_double").to_pylist() == []
-        assert result_table.column("value_string").to_pylist() == []
 
 
 class TestCVecTimeout:

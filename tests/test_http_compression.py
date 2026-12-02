@@ -71,7 +71,7 @@ class TestHttpCompression:
         mock_response = _make_mock_response(b"[]")
         mock_urlopen.return_value = mock_response
 
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         req = mock_urlopen.call_args[0][0]
         assert req.get_header("Accept-encoding") == "br, gzip, deflate"
@@ -98,9 +98,9 @@ class TestHttpCompression:
         mock_response = _make_mock_response(compressed, content_encoding="gzip")
         mock_urlopen.return_value = mock_response
 
-        result = client.get_metrics()
+        result = client._make_request("GET", "/api/items")
         assert len(result) == 1
-        assert result[0].name == "metric1"
+        assert result[0]["name"] == "metric1"
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
     @patch.object(
@@ -125,9 +125,9 @@ class TestHttpCompression:
         mock_response = _make_mock_response(compressed, content_encoding="deflate")
         mock_urlopen.return_value = mock_response
 
-        result = client.get_metrics()
+        result = client._make_request("GET", "/api/items")
         assert len(result) == 1
-        assert result[0].name == "metric2"
+        assert result[0]["name"] == "metric2"
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
     @patch.object(
@@ -150,54 +150,9 @@ class TestHttpCompression:
         mock_response = _make_mock_response(json.dumps(data).encode("utf-8"))
         mock_urlopen.return_value = mock_response
 
-        result = client.get_metrics()
+        result = client._make_request("GET", "/api/items")
         assert len(result) == 1
-        assert result[0].name == "metric3"
-
-    @patch.object(CVec, "_login_with_supabase", return_value=None)
-    @patch.object(
-        CVec,
-        "_fetch_config",
-        autospec=True,
-        side_effect=mock_fetch_config_side_effect,
-    )
-    @patch("cvec.cvec.urlopen")
-    def test_gzip_arrow_response_decompressed(
-        self,
-        mock_urlopen: Any,
-        mock_fetch_key: Any,
-        mock_login: Any,
-    ) -> None:
-        """Verify binary Arrow responses with gzip encoding are decompressed."""
-        client = _create_client()
-
-        import pyarrow as pa  # type: ignore[import-untyped]
-        import pyarrow.ipc as ipc  # type: ignore[import-untyped]
-
-        table = pa.table(
-            {
-                "name": ["m1"],
-                "timestamp": [pa.scalar(1000000, type=pa.timestamp("us"))],
-                "value": [1.0],
-            }
-        )
-        sink = pa.BufferOutputStream()
-        writer = ipc.new_file(sink, table.schema)
-        writer.write_table(table)
-        writer.close()
-        arrow_bytes = sink.getvalue().to_pybytes()
-
-        compressed = gzip.compress(arrow_bytes)
-        mock_response = _make_mock_response(
-            compressed,
-            content_type="application/vnd.apache.arrow.stream",
-            content_encoding="gzip",
-        )
-        mock_urlopen.return_value = mock_response
-
-        result = client._make_request("GET", "/api/metrics/data/arrow")
-        assert isinstance(result, bytes)
-        assert result == arrow_bytes
+        assert result[0]["name"] == "metric3"
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
     @patch.object(
@@ -221,6 +176,6 @@ class TestHttpCompression:
         mock_response = _make_mock_response(compressed, content_encoding="br")
         mock_urlopen.return_value = mock_response
 
-        result = client.get_metrics()
+        result = client._make_request("GET", "/api/items")
         assert len(result) == 1
-        assert result[0].name == "metric4"
+        assert result[0]["name"] == "metric4"
