@@ -1,13 +1,12 @@
 [project]
 name = "cvec"
-version = "2.0.0"
+version = "3.0.0"
 description = "SDK for CVector Energy"
 authors = [{ name = "CVector", email = "support@cvector.energy" }]
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.12.0",
-    "pyarrow>=22.0.0",
     "brotli>=1.2.0,<2",
 ]
 license = "MIT"
