@@ -39,7 +39,7 @@ class TestTokenRefresh:
         client._refresh_token = "valid_refresh_token"
 
         http_error_401 = HTTPError(
-            url="https://test.example.com/api/metrics/",
+            url="https://test.example.com/api/items",
             code=401,
             msg="Unauthorized",
             hdrs={},  # type: ignore[arg-type]
@@ -67,7 +67,7 @@ class TestTokenRefresh:
 
         with patch.object(client, "_refresh_supabase_token", side_effect=mock_refresh):
             # Execute request
-            result = client.get_metrics()
+            result = client._make_request("GET", "/api/items")
 
         # Verify refresh was called
         assert len(refresh_called) == 1
@@ -98,7 +98,7 @@ class TestTokenRefresh:
 
         # Mock 401 error response
         http_error_401 = HTTPError(
-            url="https://test.example.com/api/metrics/",
+            url="https://test.example.com/api/items",
             code=401,
             msg="Unauthorized",
             hdrs={},  # type: ignore[arg-type]
@@ -116,7 +116,7 @@ class TestTokenRefresh:
         ):
             # Should not crash, should raise the original 401 error
             with pytest.raises(HTTPError) as exc_info:
-                client.get_metrics()
+                client._make_request("GET", "/api/items")
             assert exc_info.value.code == 401
 
     @patch.object(CVec, "_login_with_supabase", return_value=None)
@@ -140,7 +140,7 @@ class TestTokenRefresh:
         client._refresh_token = "valid_refresh_token"
 
         http_error_401 = HTTPError(
-            url="https://test.example.com/api/metrics/",
+            url="https://test.example.com/api/items",
             code=401,
             msg="Unauthorized",
             hdrs={},  # type: ignore[arg-type]
@@ -158,5 +158,5 @@ class TestTokenRefresh:
         ):
             # Should not crash, should raise the original 401 error
             with pytest.raises(HTTPError) as exc_info:
-                client.get_metrics()
+                client._make_request("GET", "/api/items")
             assert exc_info.value.code == 401

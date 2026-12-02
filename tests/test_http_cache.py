@@ -118,7 +118,7 @@ class TestHttpCache:
         )
         mock_urlopen.return_value = mock_response
 
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         assert len(client._cache) == 1
         url = next(iter(client._cache))
@@ -152,11 +152,11 @@ class TestHttpCache:
         mock_urlopen.return_value = mock_response
 
         # First call: populates cache
-        result1 = client.get_metrics()
+        result1 = client._make_request("GET", "/api/items")
         assert mock_urlopen.call_count == 1
 
         # Second call: should use cache, no HTTP call
-        result2 = client.get_metrics()
+        result2 = client._make_request("GET", "/api/items")
         assert mock_urlopen.call_count == 1  # no additional call
         assert result1 == result2
 
@@ -186,7 +186,7 @@ class TestHttpCache:
         mock_urlopen.return_value = mock_response
 
         # Populate cache
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         # Make cache stale by backdating stored_at
         url = next(iter(client._cache))
@@ -201,7 +201,7 @@ class TestHttpCache:
         )
         mock_urlopen.return_value = mock_response2
 
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         # Check that If-None-Match was sent
         req = mock_urlopen.call_args[0][0]
@@ -233,7 +233,7 @@ class TestHttpCache:
         mock_urlopen.return_value = mock_response
 
         # Populate cache
-        result1 = client.get_metrics()
+        result1 = client._make_request("GET", "/api/items")
 
         # Make cache stale
         url = next(iter(client._cache))
@@ -242,7 +242,7 @@ class TestHttpCache:
 
         # Return 304
         http_304 = HTTPError(
-            url="https://test.example.com/api/metrics/",
+            url="https://test.example.com/api/items",
             code=304,
             msg="Not Modified",
             hdrs={"Cache-Control": "max-age=300"},  # type: ignore[arg-type]
@@ -250,7 +250,7 @@ class TestHttpCache:
         )
         mock_urlopen.side_effect = http_304
 
-        result2 = client.get_metrics()
+        result2 = client._make_request("GET", "/api/items")
 
         # Should return same cached data
         assert result1 == result2
@@ -281,7 +281,7 @@ class TestHttpCache:
         )
         mock_urlopen.return_value = mock_response
 
-        client._make_request("POST", "/api/metrics/data", json_data={})
+        client._make_request("POST", "/api/items", json_data={})
 
         assert len(client._cache) == 0
 
@@ -308,7 +308,7 @@ class TestHttpCache:
         )
         mock_urlopen.return_value = mock_response
 
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         assert len(client._cache) == 0
 
@@ -351,8 +351,8 @@ class TestHttpCache:
 
         mock_urlopen.side_effect = [mock_response1, mock_response2]
 
-        client.get_metrics()
-        client.get_metric_data(names=["m1"])
+        client._make_request("GET", "/api/items")
+        client._make_request("GET", "/api/items", params={"name": "m1"})
 
         assert len(client._cache) == 2
 
@@ -397,11 +397,11 @@ class TestHttpCache:
         )
         mock_urlopen.return_value = mock_response
 
-        client.get_metrics()
+        client._make_request("GET", "/api/items")
 
         # Cache should still be at 100 (evicted one to make room)
         assert len(client._cache) == 100
         # Entry 50 (earliest expiration) should have been evicted
         assert "https://test.example.com/api/item/50" not in client._cache
         # New entry should be present
-        assert any("metrics" in url for url in client._cache)
+        assert "https://test.example.com/api/items" in client._cache
