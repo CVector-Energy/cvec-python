@@ -1,5 +1,6 @@
 """Tests for token refresh functionality."""
 
+import time
 from typing import Any
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -7,6 +8,7 @@ from urllib.error import HTTPError
 import pytest
 
 from cvec import CVec
+from cvec.http_cache import CacheEntry
 
 
 def mock_fetch_config_side_effect(instance: CVec) -> str:
@@ -160,3 +162,115 @@ class TestTokenRefresh:
             with pytest.raises(HTTPError) as exc_info:
                 client._make_request("GET", "/api/items")
             assert exc_info.value.code == 401
+
+    @patch.object(CVec, "_login_with_supabase", return_value=None)
+    @patch.object(
+        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
+    )
+    @patch("cvec.cvec.urlopen")
+    def test_token_refresh_retry_304_returns_cached_data(
+        self,
+        mock_urlopen: Any,
+        mock_fetch_key: Any,
+        mock_login: Any,
+    ) -> None:
+        """A 304 on the retry after token refresh serves the cached entry."""
+        client = CVec(
+            host="https://test.example.com",
+            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
+        )
+
+        client._access_token = "expired_token"
+        client._refresh_token = "valid_refresh_token"
+
+        # Stale cache entry with an ETag
+        url = "https://test.example.com/api/items"
+        old_stored_at = time.monotonic() - 400
+        client._cache[url] = CacheEntry(
+            data=[{"id": 1}],
+            etag='"etag1"',
+            max_age=300,
+            stored_at=old_stored_at,
+        )
+
+        http_error_401 = HTTPError(
+            url=url,
+            code=401,
+            msg="Unauthorized",
+            hdrs={},  # type: ignore[arg-type]
+            fp=None,
+        )
+        http_error_304 = HTTPError(
+            url=url,
+            code=304,
+            msg="Not Modified",
+            hdrs={},  # type: ignore[arg-type]
+            fp=None,
+        )
+        mock_urlopen.side_effect = [http_error_401, http_error_304]
+
+        def mock_refresh() -> None:
+            client._access_token = "new_token"
+
+        with patch.object(client, "_refresh_supabase_token", side_effect=mock_refresh):
+            result = client._make_request("GET", "/api/items")
+
+        assert result == [{"id": 1}]
+        assert client._cache[url].stored_at > old_stored_at
+        # The retry carried the new token and the conditional header
+        retry_req = mock_urlopen.call_args[0][0]
+        assert retry_req.get_header("Authorization") == "Bearer new_token"
+        assert retry_req.get_header("If-none-match") == '"etag1"'
+
+    @patch.object(CVec, "_login_with_supabase", return_value=None)
+    @patch.object(
+        CVec, "_fetch_config", autospec=True, side_effect=mock_fetch_config_side_effect
+    )
+    @patch("cvec.cvec.urlopen")
+    def test_token_refresh_retry_non_304_error_raises_original_401(
+        self,
+        mock_urlopen: Any,
+        mock_fetch_key: Any,
+        mock_login: Any,
+    ) -> None:
+        """A non-304 error on the retry still raises the original 401."""
+        client = CVec(
+            host="https://test.example.com",
+            api_key="cva_hHs0CbkKALxMnxUdI9hanF0TBPvvvr1HjG6O",
+        )
+
+        client._access_token = "expired_token"
+        client._refresh_token = "valid_refresh_token"
+
+        url = "https://test.example.com/api/items"
+        old_stored_at = time.monotonic() - 400
+        client._cache[url] = CacheEntry(
+            data=[{"id": 1}],
+            etag='"etag1"',
+            max_age=300,
+            stored_at=old_stored_at,
+        )
+
+        http_error_401 = HTTPError(
+            url=url,
+            code=401,
+            msg="Unauthorized",
+            hdrs={},  # type: ignore[arg-type]
+            fp=None,
+        )
+        http_error_500 = HTTPError(
+            url=url,
+            code=500,
+            msg="Internal Server Error",
+            hdrs={},  # type: ignore[arg-type]
+            fp=None,
+        )
+        mock_urlopen.side_effect = [http_error_401, http_error_500]
+
+        with patch.object(client, "_refresh_supabase_token"):
+            with pytest.raises(HTTPError) as exc_info:
+                client._make_request("GET", "/api/items")
+
+        assert exc_info.value is http_error_401
+        # The cache entry is untouched
+        assert client._cache[url].stored_at == old_stored_at

@@ -182,17 +182,20 @@ class CVec:
             req = Request(
                 url, data=request_body, headers=request_headers, method=method
             )
-            with urlopen(req, timeout=self.timeout) as response:
-                return self._process_response(response, url, method)
+            try:
+                with urlopen(req, timeout=self.timeout) as response:
+                    return self._process_response(response, url, method)
+            except HTTPError as e:
+                # Handle 304 Not Modified
+                if e.code == 304 and method == "GET" and url in self._cache:
+                    entry = self._cache[url]
+                    entry.stored_at = time.monotonic()
+                    return entry.data
+                raise
 
         try:
             return make_http_request()
         except HTTPError as e:
-            # Handle 304 Not Modified
-            if e.code == 304 and method == "GET" and url in self._cache:
-                entry = self._cache[url]
-                entry.stored_at = time.monotonic()
-                return entry.data
             # Handle 401 Unauthorized with token refresh
             if e.code == 401 and self._access_token and self._refresh_token:
                 try:
@@ -203,11 +206,7 @@ class CVec:
                         request_headers.update(headers)
 
                     # Retry the request
-                    req = Request(
-                        url, data=request_body, headers=request_headers, method=method
-                    )
-                    with urlopen(req, timeout=self.timeout) as response:
-                        return self._process_response(response, url, method)
+                    return make_http_request()
                 except (HTTPError, URLError, ValueError, KeyError) as refresh_error:
                     logger.warning(
                         "Token refresh failed, continuing with original request: %s",
